@@ -19,13 +19,15 @@ public final class RssReader {
     private static final int MAX_XML = 5 * 1024 * 1024;
 
     public static Library.ParsedFeed fetch(String address) throws Exception {
+        address = YouTubeSource.normalize(address.trim());
+        if (YouTubeSource.isVideo(address) || YouTubeSource.isDirectAudio(address)) return YouTubeSource.single(address);
         URL url = new URL(address.trim());
         if (!url.getProtocol().equalsIgnoreCase("https") && !url.getProtocol().equalsIgnoreCase("http"))
             throw new IOException("يجب أن يبدأ رابط RSS بـ https:// أو http://");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(13000); connection.setReadTimeout(17000);
         connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "BASPodcast/1.0 (Android RSS client)");
+        connection.setRequestProperty("User-Agent", "BASPodcast/1.1 (Android RSS client)");
         connection.setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*");
         try {
             if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300)
@@ -63,6 +65,10 @@ public final class RssReader {
                 } else if (tag.equals("link") && episode != null) {
                     if (attribute(p, "rel").equalsIgnoreCase("enclosure"))
                         episode.audio = attribute(p, "href");
+                    else if (YouTubeSource.isFeed(address) && attribute(p,"rel").equalsIgnoreCase("alternate") && YouTubeSource.isVideo(attribute(p,"href")))
+                        episode.videoUrl = YouTubeSource.normalize(attribute(p,"href"));
+                } else if (tag.equals("thumbnail") && episode != null && isMedia(namespace)) {
+                    if (episode.image.isEmpty()) episode.image = attribute(p,"url");
                 } else if (tag.equals("title")) {
                     String t = p.nextText().trim();
                     if (episode != null) episode.title = t;
@@ -98,8 +104,8 @@ public final class RssReader {
                         episode.description = episode.description.substring(0, 4000);
                     if (episode.title.isEmpty()) episode.title = "حلقة بلا عنوان";
                     if (episode.image.isEmpty()) episode.image = result.feed.image;
-                    if (!episode.audio.isEmpty()) {
-                        episode.key = hash(address + "\n" + (guid.isEmpty() ? episode.audio : guid));
+                    if (!episode.audio.isEmpty() || !episode.videoUrl.isEmpty()) {
+                        episode.key = hash(address + "\n" + (guid.isEmpty() ? (episode.videoUrl.isEmpty() ? episode.audio : episode.videoUrl) : guid));
                         result.episodes.add(episode);
                     }
                     episode = null;
@@ -109,6 +115,7 @@ public final class RssReader {
             event = p.next();
         }
         if (result.feed.title.isEmpty()) result.feed.title = new URL(address).getHost();
+        if (YouTubeSource.isFeed(address) && result.episodes.isEmpty()) throw new IOException("لا توجد حلقات عامة متاحة من هذا المصدر");
         if (result.feed.description.length() > 2000)
             result.feed.description = result.feed.description.substring(0, 2000);
         for (Library.Episode e : result.episodes) {
@@ -141,7 +148,7 @@ public final class RssReader {
             return Math.max(0, result);
         } catch (Exception ignored) { return 0; }
     }
-    private static String hash(String data) {
+    static String hash(String data) {
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(data.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
