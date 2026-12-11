@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         branding.addView(label("◉  بودكاست BAS",23,GOLD,true));
         branding.addView(label("استمع على مزاجك",11,MUTED,false));
         header.addView(branding,new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(button("+  RSS",true,()->addFeedDialog("")));
+        header.addView(button("+ مصدر",true,()->addFeedDialog("")));
         root.addView(header);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
@@ -192,6 +192,7 @@ public class MainActivity extends Activity {
             case "recent":recent();break;
             case "downloads":downloads();break;
             case "settings":settings();break;
+            case "favorites":favorites();break;
             case "feed":feed();break;
             default:library();
         }
@@ -206,8 +207,9 @@ public class MainActivity extends Activity {
     }
     private void library() {
         heading("مكتبتي","اشتراكاتك محفوظة على جهازك، دون حساب أو إعلانات");
+        body.addView(button("★ المفضلة",false,()->{page="favorites";draw();}),lp(-1,-2,8));
         List<Library.Feed> feeds=Library.feeds(this);
-        if(feeds.isEmpty()){empty("مكتبتك جاهزة","أضف رابط RSS لمتابعة بودكاستك المفضّل",true);return;}
+        if(feeds.isEmpty()){empty("مكتبتك جاهزة","أضف بودكاست أو قناة يوتيوب أو رابط حلقة",true);return;}
         body.addView(button(busy?"جارٍ التحديث":"↻ تحديث الجميع",false,this::refreshAll),lp(-1,-2,17));
         body.addView(label("الاشتراكات · "+feeds.size(),17,WHITE,true),lp(-1,-2,22));
         List<Library.Episode> episodes=Library.episodes(this);
@@ -252,6 +254,11 @@ public class MainActivity extends Activity {
         if(list.isEmpty()){empty("لا توجد حلقات بعد","أضف رابط RSS لتظهر الحلقات هنا",true);return;}
         for(int i=0;i<Math.min(70,list.size());i++)episodeCard(list.get(i));
     }
+    private void favorites() {
+        heading("المفضلة","الحلقات التي حفظتها"); int count=0;
+        for(Library.Episode e:Library.episodes(this))if(e.favorite){episodeCard(e);count++;}
+        if(count==0)empty("لا توجد مفضلات","أضف حلقة باستخدام زر المفضلة",false);
+    }
     private void downloads() {
         heading("التنزيلات","استمع دون إنترنت بعد اكتمال تحميل الملف");
         int count=0;
@@ -272,7 +279,8 @@ public class MainActivity extends Activity {
         info.addView(label(status,11,DownloadHelper.isDownloaded(e)?TEAL:MUTED,false),lp(-1,-2,6));
         top.addView(info,new LinearLayout.LayoutParams(0,-2,1));c.addView(top);
         LinearLayout actions=row();
-        actions.addView(button("▶ استماع",true,()->play(e)),new LinearLayout.LayoutParams(0,dp(42),1));
+        actions.addView(button(e.videoUrl.isEmpty()?"▶ استماع":"▶ فتح يوتيوب",true,()->play(e)),new LinearLayout.LayoutParams(0,dp(42),1));
+        if(e.videoUrl.isEmpty()){
         String text=DownloadHelper.isDownloaded(e)?"حذف الملف":DownloadHelper.isPending(e)?"إلغاء التحميل":"↓ تحميل";
         actions.addView(button(text,false,()->{
             if(DownloadHelper.isDownloaded(e)||DownloadHelper.isPending(e)){
@@ -282,7 +290,9 @@ public class MainActivity extends Activity {
                 catch(Exception ex){toast("تعذر التنزيل: "+ex.getMessage());}
             }
         }),new LinearLayout.LayoutParams(0,dp(42),1));
+        }else{actions.addView(button(e.completed?"✓ تمت":"تمت المشاهدة",false,()->{Library.markCompleted(this,e.key,!e.completed);drawPage();}),new LinearLayout.LayoutParams(0,dp(42),1));}
         c.addView(actions,lp(-1,-2,12));
+        c.addView(button(e.favorite?"★ إزالة من المفضلة":"☆ إضافة للمفضلة",false,()->{Library.favorite(this,e.key,!e.favorite);drawPage();}),lp(-1,-2,6));
         c.setOnClickListener(v->showInfo(e));
         body.addView(c,lp(-1,-2,11));
     }
@@ -290,21 +300,27 @@ public class MainActivity extends Activity {
         String txt=Html.fromHtml(e.description==null?"":e.description,Html.FROM_HTML_MODE_COMPACT).toString().trim();
         if(txt.length()>900)txt=txt.substring(0,900)+"…";
         new AlertDialog.Builder(this).setTitle(e.title).setMessage(txt.isEmpty()?e.feedTitle:txt)
-                .setPositiveButton("استماع",(d,w)->play(e))
+                .setPositiveButton(e.videoUrl.isEmpty()?"استماع":"فتح يوتيوب",(d,w)->play(e))
                 .setNeutralButton("نسخ رابط الحلقة",(d,w)->{
                     ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(android.content.ClipData.newPlainText("Podcast",e.audio));
-                    toast("تم نسخ رابط الصوت");
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Podcast",e.videoUrl.isEmpty()?e.audio:e.videoUrl));
+                    toast("تم نسخ رابط الحلقة");
                 }).setNegativeButton("إغلاق",null).show();
     }
     private void settings() {
         heading("الإعدادات","تحكم في التخزين والتحديث واستهلاك البيانات");
-        toggle("تحديث RSS دوريًا","كل ست ساعات تقريبًا وفق سياسات أندرويد","auto_refresh",true);
+        toggle("تحديث المصادر دوريًا","كل ست ساعات تقريبًا وفق سياسات أندرويد","auto_refresh",true);
         toggle("التحميل التلقائي للحلقات الجديدة","حتى حلقتين لكل اشتراك عند ظهور حلقات جديدة","auto_download",false);
         toggle("التحميل عبر Wi-Fi فقط","لعمليات التحميل القادمة","wifi_only",true);
         toggle("حذف الملف بعد الاستماع","عند اكتمال تشغيل الحلقة المحمّلة","auto_delete",false);
+        body.addView(button("تصدير نسخة احتياطية",false,()->{
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"BAS-Podcast-backup.json");startActivityForResult(i,1101);
+        }),lp(-1,-2,12));
+        body.addView(button("استعادة / دمج نسخة احتياطية",false,()->{
+            Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1102);
+        }),lp(-1,-2,8));
         LinearLayout about=card();
-        about.addView(label("بودكاست BAS — الإصدار 1.0",16,GOLD,true));
+        about.addView(label("بودكاست BAS — الإصدار 1.1",16,GOLD,true));
         about.addView(label("بياناتك محفوظة على الهاتف. لا تسجيل دخول، لا إعلانات، لا تتبع. روابط RSS الخاصة التي تتطلب مصادقة غير مدعومة.",13,MUTED,false),lp(-1,-2,12));
         body.addView(about,lp(-1,-2,20));
     }
@@ -322,26 +338,36 @@ public class MainActivity extends Activity {
         });
         c.addView(control);body.addView(c,lp(-1,-2,12));
     }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(result!=RESULT_OK||data==null||data.getData()==null||(request!=1101&&request!=1102))return;
+        final Uri uri=data.getData();
+        IO.execute(()->{try{
+            if(request==1101){try(java.io.OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new java.io.IOException("No output");out.write(Library.exportBackup(this).getBytes(java.nio.charset.StandardCharsets.UTF_8));}}
+            else{try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.ByteArrayOutputStream b=new java.io.ByteArrayOutputStream()){if(in==null)throw new java.io.IOException("No input");byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(b.size()+n>20_000_000)throw new java.io.IOException("Backup too large");b.write(buf,0,n);}Library.restoreBackup(this,new String(b.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));}}
+            ui.post(()->{drawPage();toast(request==1101?"تم تصدير المكتبة (دون ملفات الصوت)":"تم دمج المكتبة دون حذف بياناتك");});
+        }catch(Exception ex){ui.post(()->toast("تعذر تنفيذ النسخة الاحتياطية: "+ex.getMessage()));}});
+    }
     private void addFeedDialog(String initial) {
         EditText input=new EditText(this);input.setSingleLine(false);input.setMaxLines(3);
         input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(initial);input.setHint("https://example.com/podcast.rss");
+        input.setText(initial);input.setHint("RSS / YouTube / MP3");
         input.setPadding(dp(14),dp(15),dp(14),dp(15));
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إضافة رابط RSS")
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("إضافة مصدر: RSS أو يوتيوب أو صوت")
                 .setView(input).setNegativeButton("إلغاء",null).setPositiveButton("إضافة",null).create();
         dialog.setOnShowListener(w->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String url=input.getText().toString().trim();
-            if(!(url.startsWith("https://")||url.startsWith("http://"))){
-                input.setError("أدخل رابط RSS يبدأ بـ https:// أو http://");return;
+            if(!(url.startsWith("https://")||url.startsWith("http://")||url.matches("UC[A-Za-z0-9_-]{22}"))){
+                input.setError("أدخل رابطًا صحيحًا أو معرّف قناة UC");return;
             }
             if(busy){toast("انتظر اكتمال التحديث الحالي");return;}
-            busy=true;dialog.dismiss();toast("جارٍ قراءة RSS…");
+            busy=true;dialog.dismiss();toast("جارٍ قراءة المصدر…");
             IO.execute(()->{
                 try{
                     Library.ParsedFeed parsed=RssReader.fetch(url);
                     Library.merge(this,parsed);
                     ui.post(()->{busy=false;page="library";draw();toast("أُضيف «"+parsed.feed.title+"» — "+parsed.episodes.size()+" حلقة");});
-                }catch(Exception e){ui.post(()->{busy=false;toast("فشل قراءة RSS: "+e.getMessage());});}
+                }catch(Exception e){ui.post(()->{busy=false;toast("فشل قراءة المصدر: "+e.getMessage());});}
             });
         }));
         dialog.show();
@@ -412,6 +438,11 @@ public class MainActivity extends Activity {
         return img;
     }
     private void play(Library.Episode episode) {
+        if(!episode.videoUrl.isEmpty()){
+            if(!YouTubeSource.isVideo(episode.videoUrl)){toast("رابط يوتيوب غير صالح");return;}
+            if(controller!=null)controller.pause();
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(episode.videoUrl)));}catch(Exception ex){toast("لا يوجد تطبيق لفتح يوتيوب");}return;
+        }
         if(controller==null){waiting=episode;toast("جارٍ تجهيز المشغل…");return;}
         Library.Episode e=Library.get(this,episode.key);if(e==null)e=episode;
         String source=DownloadHelper.isDownloaded(e)?Uri.fromFile(new File(e.localFile)).toString():e.audio;

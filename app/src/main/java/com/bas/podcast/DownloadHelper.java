@@ -17,7 +17,7 @@ public final class DownloadHelper {
     public static boolean isPending(Library.Episode e) { return e != null && e.downloadId >= 0; }
 
     public static synchronized void enqueue(Context c, Library.Episode e) throws Exception {
-        if (isDownloaded(e) || isPending(e)) return;
+        if (isDownloaded(e) || isPending(e) || !e.videoUrl.isEmpty()) return;
         String protocol = new URL(e.audio).getProtocol();
         if (!protocol.equalsIgnoreCase("https") && !protocol.equalsIgnoreCase("http"))
             throw new IllegalArgumentException("رابط الصوت غير مدعوم");

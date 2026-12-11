@@ -33,9 +33,9 @@ public final class Library {
     }
     public static final class Episode {
         public String key = "", feedUrl = "", feedTitle = "", title = "", description = "",
-                image = "", audio = "", published = "", localFile = "";
+                image = "", audio = "", published = "", localFile = "", videoUrl = "";
         public long durationSeconds = 0, positionMs = 0, downloadId = -1, publishedMillis = 0;
-        public boolean completed = false;
+        public boolean completed = false, favorite = false;
         public JSONObject json() {
             JSONObject j = new JSONObject();
             try {
@@ -45,7 +45,7 @@ public final class Library {
                 j.put("localFile", localFile); j.put("durationSeconds", durationSeconds);
                 j.put("positionMs", positionMs); j.put("downloadId", downloadId);
                 j.put("publishedMillis", publishedMillis);
-                j.put("completed", completed);
+                j.put("completed", completed); j.put("videoUrl", videoUrl); j.put("favorite", favorite);
             } catch (Exception ignored) {}
             return j;
         }
@@ -58,7 +58,7 @@ public final class Library {
             e.localFile = j.optString("localFile"); e.durationSeconds = j.optLong("durationSeconds");
             e.positionMs = j.optLong("positionMs"); e.downloadId = j.optLong("downloadId", -1);
             e.publishedMillis = j.optLong("publishedMillis");
-            e.completed = j.optBoolean("completed"); return e;
+            e.completed = j.optBoolean("completed"); e.videoUrl = j.optString("videoUrl"); e.favorite = j.optBoolean("favorite"); return e;
         }
     }
     public static final class ParsedFeed {
@@ -117,17 +117,17 @@ public final class Library {
         Set<String> seen = new HashSet<>();
         List<Episode> merged = new ArrayList<>(), fresh = new ArrayList<>();
         for (Episode e : result.episodes) {
-            if (e.audio.isEmpty() || e.key.isEmpty() || !seen.add(e.key)) continue;
+            if ((e.audio.isEmpty() && e.videoUrl.isEmpty()) || e.key.isEmpty() || !seen.add(e.key)) continue;
             Episode existing = byKey.remove(e.key);
             if (existing != null) {
                 e.localFile = existing.localFile; e.downloadId = existing.downloadId;
-                e.positionMs = existing.positionMs; e.completed = existing.completed;
+                e.positionMs = existing.positionMs; e.completed = existing.completed; e.favorite = existing.favorite;
             } else if (subscribed) { fresh.add(e); }
             merged.add(e);
         }
         for (Episode e : old) if (!seen.contains(e.key)) merged.add(e);
         merged.sort((a, b) -> Long.compare(b.publishedMillis, a.publishedMillis));
-        if (merged.size() > 2000) merged = new ArrayList<>(merged.subList(0, 2000));
+        // Keep all existing episodes, including saved history and favorites.
         write(c, feeds, merged);
         return fresh;
     }
@@ -144,6 +144,28 @@ public final class Library {
     }
     public static synchronized void saveProgress(Context c, String key, long ms, boolean completed) {
         mutate(c, key, e -> { e.positionMs = Math.max(0, ms); e.completed = completed; });
+    }
+    public static synchronized void favorite(Context c, String key, boolean value) {
+        mutate(c, key, e -> e.favorite = value);
+    }
+    public static synchronized void markCompleted(Context c, String key, boolean value) {
+        mutate(c, key, e -> e.completed = value);
+    }
+    public static synchronized String exportBackup(Context c) { return read(c).toString(); }
+    public static synchronized void restoreBackup(Context c, String json) throws Exception {
+        JSONObject root = new JSONObject(json);
+        JSONArray feedsIn = root.getJSONArray("feeds"), episodesIn = root.getJSONArray("episodes");
+        if (feedsIn.length() > 10000 || episodesIn.length() > 100000) throw new IllegalArgumentException("Backup too large");
+        List<Feed> feeds = feeds(c); List<Episode> eps = episodes(c);
+        Set<String> urls = new HashSet<>(), keys = new HashSet<>();
+        for (Feed f : feeds) urls.add(f.url);
+        for (Episode e : eps) keys.add(e.key);
+        for (Feed f : readFeeds(root)) if ((f.url.startsWith("https://") || f.url.startsWith("http://")) && urls.add(f.url)) feeds.add(f);
+        for (Episode e : readEpisodes(root)) if (e.key.matches("[a-fA-F0-9]{1,64}") && urls.contains(e.feedUrl) && (e.audio.startsWith("https://") || e.audio.startsWith("http://") || YouTubeSource.isVideo(e.videoUrl)) && keys.add(e.key)) {
+            e.localFile = ""; e.downloadId = -1; eps.add(e);
+        }
+        eps.sort((a,b) -> Long.compare(b.publishedMillis,a.publishedMillis));
+        write(c,feeds,eps);
     }
     private interface EpisodeEdit { void change(Episode e); }
     private static void mutate(Context c, String key, EpisodeEdit edit) {
